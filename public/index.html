@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AppListener Dashboard</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f0f1a;
+      color: #e0e0e0;
+      min-height: 100vh;
+    }
+    .header {
+      background: linear-gradient(135deg, #1a1a2e, #16213e);
+      padding: 16px 20px;
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 2px solid #0f3460;
+      flex-wrap: wrap; gap: 10px;
+    }
+    .header h1 { font-size: 20px; font-weight: 700; color: #e94560; }
+    .header h1 span { color: #00d2ff; }
+    .status { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+    .status-text { font-size: 12px; }
+    .connection-banner { padding: 8px 14px; background: #ff444420; color: #ff6666; font-size: 12px; text-align: center; display: none; }
+    .connection-banner.show { display: block; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; }
+    .dot.live { background: #00ff88; box-shadow: 0 0 8px #00ff88; animation: pulse 1.5s infinite; }
+    .dot.dead { background: #ff4444; }
+    @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+
+    .main-layout { display: flex; height: calc(100vh - 70px); }
+    
+    .sidebar {
+      width: 300px; min-width: 300px;
+      background: #16162a; border-right: 1px solid #1e1e3a;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .sidebar-section { padding: 14px; border-bottom: 1px solid #1e1e3a; }
+    .sidebar-section h3 {
+      font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+      color: #888; margin-bottom: 10px;
+    }
+    .stat-row { display: flex; justify-content: space-between; padding: 4px 0; font-size: 13px; }
+    .stat-row .val { color: #00d2ff; font-weight: 600; }
+
+    .filter-input {
+      width: 100%; background: #0f0f1a; border: 1px solid #333; border-radius: 6px;
+      padding: 8px 10px; color: #fff; font-size: 13px; outline: none;
+    }
+    .filter-input:focus { border-color: #e94560; }
+    .filter-hint { font-size: 11px; color: #666; margin-top: 4px; }
+
+    .package-list { flex:1; overflow-y: auto; padding: 0; }
+    .pkg-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 14px; border-bottom: 1px solid #1a1a30;
+      cursor: pointer; font-size: 13px; transition: background .15s;
+    }
+    .pkg-item:hover { background: #1e1e3a; }
+    .pkg-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: 700; flex-shrink: 0;
+    }
+    .pkg-name { flex:1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pkg-count { font-size: 11px; color: #888; flex-shrink: 0; }
+    .pkg-item.selected { background: #1a1a40; border-left: 3px solid #e94560; }
+
+    .feed {
+      flex: 1; overflow-y: auto; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .notif-card {
+      background: #1a1a2e; border-radius: 10px; padding: 14px;
+      border: 1px solid #252545;
+      animation: slideIn 0.3s ease;
+    }
+    @keyframes slideIn { from { opacity:0; transform: translateY(-10px); } to { opacity:1; transform: translateY(0); } }
+    .notif-card.new { border-left: 3px solid #00ff88; }
+    .notif-card.updated { border-left: 3px solid #ffaa00; }
+    .notif-card.removed { border-left: 3px solid #ff4444; opacity: 0.5; }
+    .notif-header {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 10px; margin-bottom: 6px;
+    }
+    .notif-app {
+      font-size: 11px; color: #e94560; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .notif-time { font-size: 11px; color: #666; white-space: nowrap; }
+    .notif-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+    .notif-content { font-size: 13px; color: #aaa; line-height: 1.4; }
+    .notif-tag {
+      display: inline-block; font-size: 10px; padding: 2px 8px;
+      border-radius: 4px; margin-top: 6px;
+    }
+    .notif-tag.new { background: #00ff8820; color: #00ff88; }
+    .notif-tag.updated { background: #ffaa0020; color: #ffaa00; }
+    .notif-tag.removed { background: #ff444420; color: #ff4444; }
+
+    .empty-state {
+      flex:1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; color: #444;
+    }
+    .empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+    .empty-state p { font-size: 14px; }
+
+    @media (max-width: 768px) {
+      .main-layout { flex-direction: column; }
+      .sidebar { width: 100%; min-width: auto; max-height: 40vh; }
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>📱 App<span>Listener</span></h1>
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+      <div class="status"><div class="dot live" id="statusDot"></div><span id="statusText">LIVE</span></div>
+      <span style="font-size:12px;color:#666;" id="connCount">0 connected</span>
+    </div>
+  </div>
+
+  <div class="connection-banner" id="connBanner">⚠️ Connecting to server... Reconnecting...</div>
+  <div class="main-layout">
+    <!-- Sidebar -->
+    <div class="sidebar">
+      <div class="sidebar-section">
+        <h3>📊 Stats</h3>
+        <div class="stat-row"><span>Total notifications</span><span class="val" id="statTotal">0</span></div>
+        <div class="stat-row"><span>Active now</span><span class="val" id="statActive">0</span></div>
+        <div class="stat-row"><span>Poll interval</span><span class="val" id="statPoll">-</span></div>
+      </div>
+      <div class="sidebar-section">
+        <h3>🎯 Filter Apps (comma-separated)</h3>
+        <input class="filter-input" id="filterInput" placeholder="e.g. com.whatsapp, org.telegram.messenger">
+        <div class="filter-hint">Leave empty to show all apps</div>
+      </div>
+      <div class="sidebar-section" style="border-bottom:none;">
+        <h3>📦 Active Apps</h3>
+      </div>
+      <div class="package-list" id="packageList"></div>
+    </div>
+
+    <!-- Feed -->
+    <div class="feed" id="feed">
+      <div class="empty-state">
+        <div class="icon">👂</div>
+        <p>Listening for notifications...</p>
+        <p style="font-size:11px;color:#333;">New notifications will appear here</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io({ transports: ['polling', 'websocket'], reconnectionDelayMax: 5000 });
+    const MAX_FEED = 200;
+    let selectedPackage = null;
+    let allCurrent = [];
+    let connected = false;
+
+    // DOM
+    const feed = document.getElementById('feed');
+    const packageList = document.getElementById('packageList');
+    const filterInput = document.getElementById('filterInput');
+    const statTotal = document.getElementById('statTotal');
+    const statActive = document.getElementById('statActive');
+    const statPoll = document.getElementById('statPoll');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const connCount = document.getElementById('connCount');
+    const connBanner = document.getElementById('connBanner');
+
+    // Polling fallback: fetch directly if socket not yet connected
+    async function fetchState() {
+      try {
+        const res = await fetch('/api/notifications');
+        const data = await res.json();
+        allCurrent = data;
+        statActive.textContent = allCurrent.length;
+        renderPackageList();
+        renderAllNotifications();
+      } catch (e) { /* ignore */ }
+    }
+
+    // Immediately load on page open
+    fetchState();
+    let fallbackTimer = setInterval(() => { if (!connected) fetchState(); }, 3000);
+
+    socket.on('connect', () => {
+      connected = true;
+      statusDot.className = 'dot live';
+      statusText.textContent = 'LIVE';
+      connBanner.classList.remove('show');
+      clearInterval(fallbackTimer);
+    });
+
+    socket.on('disconnect', () => {
+      connected = false;
+      statusDot.className = 'dot dead';
+      statusText.textContent = 'OFFLINE';
+      connBanner.classList.add('show');
+      connBanner.textContent = '⚠️ Disconnected. Reconnecting... (loading from API fallback)';
+      fallbackTimer = setInterval(() => fetchState(), 3000);
+    });
+
+    socket.on('connect_error', () => {
+      connBanner.classList.add('show');
+      connBanner.textContent = '⚠️ Connection error. Trying fallback polling...';
+    });
+
+    socket.on('state', (data) => {
+      allCurrent = data.current || [];
+      updateStats(data.stats);
+      statPoll.textContent = (data.config.pollInterval / 1000) + 's';
+      filterInput.value = (data.config.filter || []).join(',');
+      renderPackageList();
+      renderAllNotifications();
+    });
+
+    socket.on('notifications', (data) => {
+      allCurrent = data.current || [];
+      updateStats(data.stats);
+
+      const events = data.events || [];
+      for (const evt of events) {
+        addNotificationCard(evt);
+      }
+      trimFeed();
+      renderPackageList();
+    });
+
+    function updateStats(st) {
+      if (!st) return;
+      statTotal.textContent = st.total || 0;
+      statActive.textContent = allCurrent.length;
+    }
+
+    function renderPackageList() {
+      const counts = {};
+      for (const n of allCurrent) {
+        counts[n.packageName] = (counts[n.packageName] || 0) + 1;
+      }
+      const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      const colors = ['#e94560','#00d2ff','#ffaa00','#00ff88','#ff6b9d','#7b68ee','#ff6347','#00ced1'];
+
+      packageList.innerHTML = sorted.map(([pkg, count], i) => {
+        const short = pkg.split('.').pop();
+        const color = colors[i % colors.length];
+        const sel = selectedPackage === pkg ? ' selected' : '';
+        return `
+          <div class="pkg-item${sel}" onclick="selectPackage('${pkg}')">
+            <div class="pkg-icon" style="background:${color}20;color:${color}">${short[0].toUpperCase()}</div>
+            <div class="pkg-name" title="${pkg}">${short}</div>
+            <div class="pkg-count">${count}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAllNotifications() {
+      const filtered = selectedPackage
+        ? allCurrent.filter(n => n.packageName === selectedPackage)
+        : allCurrent;
+
+      feed.innerHTML = '';
+      if (filtered.length === 0) {
+        feed.innerHTML = `
+          <div class="empty-state">
+            <div class="icon">📭</div>
+            <p>No active notifications</p>
+          </div>`;
+        return;
+      }
+      for (const n of filtered) {
+        feed.appendChild(createCard(n, 'active'));
+      }
+    }
+
+    window.selectPackage = function(pkg) {
+      selectedPackage = (selectedPackage === pkg) ? null : pkg;
+      renderPackageList();
+      renderAllNotifications();
+    };
+
+    function addNotificationCard(evt) {
+      const card = createCard(evt, evt.type);
+      if (feed.querySelector('.empty-state')) feed.innerHTML = '';
+      feed.prepend(card);
+    }
+
+    function createCard(n, type) {
+      const div = document.createElement('div');
+      div.className = `notif-card ${type}`;
+      const pkgShort = (n.packageName || '?').split('.').pop();
+      const time = n.when || new Date().toLocaleTimeString();
+      const tagLabel = type === 'new' ? 'NEW' : type === 'updated' ? 'UPDATED' : 'REMOVED';
+
+      // Sanitize content (prevent XSS)
+      const title = escapeHtml(n.title || '');
+      const content = escapeHtml((n.content || '').substring(0, 500));
+      const pkg = escapeHtml(n.packageName || '?');
+
+      div.innerHTML = `
+        <div class="notif-header">
+          <span class="notif-app">${pkgShort}</span>
+          <span class="notif-time">${time}</span>
+        </div>
+        <div class="notif-title">${title || '(no title)'}</div>
+        <div class="notif-content">${content || '(no content)'}</div>
+        <span class="notif-tag ${type}">${tagLabel}</span>
+      `;
+      return div;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function trimFeed() {
+      const cards = feed.querySelectorAll('.notif-card');
+      for (let i = cards.length - 1; i >= MAX_FEED; i--) {
+        cards[i].remove();
+      }
+    }
+
+    // Filter input debounce
+    let filterTimer;
+    filterInput.addEventListener('input', () => {
+      clearTimeout(filterTimer);
+      filterTimer = setTimeout(() => {
+        const val = filterInput.value.trim();
+        const filter = val ? val.split(',').map(s => s.trim()).filter(Boolean) : [];
+        socket.emit('update_filter', filter);
+      }, 500);
+    });
+  </script>
+</body>
+</html>
